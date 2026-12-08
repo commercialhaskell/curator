@@ -50,29 +50,13 @@ nix flake update
 echo ""
 echo "=== Fetching Hackage tarball and LTS and Cabal versions (parallel) ==="
 
-# Background job: Get LTS version from GitHub
+# Background job: Get LTS version from the pinned nixpkgs
 (
-    nixpkgs_date=$(jq -r '.nodes.nixpkgs.locked.lastModified' flake.lock)
-    nixpkgs_date_iso=$(date -d "@$nixpkgs_date" -u +%Y-%m-%dT%H:%M:%SZ)
-
-    search_result=$(retry gh api "search/commits" \
-        -X GET \
-        -f q="repo:NixOS/nixpkgs \"haskellPackages: stackage LTS\" committer-date:<=$nixpkgs_date_iso" \
-        -f sort="committer-date" \
-        -f order="desc" \
-        -f per_page=1 \
-        --jq '.items[0].commit.message | split("\n")[0]')
-
-    if [[ -z "$search_result" || "$search_result" == "null" ]]; then
-        echo "Error: Could not find LTS commit" >&2
-        exit 1
-    fi
-
-    # `|| true` prevents set -e from silently killing the subshell when
-    # grep finds no match — we want the explicit empty-check below to fire.
-    lts_version=$(echo "$search_result" | grep -oP 'LTS \K[0-9]+\.[0-9]+' | tail -1 || true)
+    nixpkgs_src=$(nix flake metadata --json --inputs-from . nixpkgs | jq -r .path)
+    lts_version=$(grep -oP '^# Stackage LTS \K[0-9]+\.[0-9]+' \
+        "$nixpkgs_src/pkgs/development/haskell-modules/configuration-hackage2nix/stackage.yaml" || true)
     if [[ -z "$lts_version" ]]; then
-        echo "Error: Could not parse LTS version" >&2
+        echo "Error: Could not read LTS version from nixpkgs" >&2
         exit 1
     fi
 
